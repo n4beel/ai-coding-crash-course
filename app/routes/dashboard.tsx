@@ -54,12 +54,12 @@ function instructorLoader(request: Request, instructorId: number) {
   }
 
   try {
-    const dashboard = getInstructorDashboard({
+    const dashboard = getInstructorDashboard(
       instructorId,
       courseId,
-      range: params.get("range"),
-      now: new Date(),
-    });
+      params.get("range"),
+      new Date()
+    );
     return { view: "instructor" as const, dashboard };
   } catch (error) {
     if (error instanceof CourseNotFoundError) {

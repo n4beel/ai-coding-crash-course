@@ -86,12 +86,12 @@ describe("getInstructorDashboard", () => {
       const other = addStudent("b@example.com");
       addPurchase(other.id, base.course.id, 2500, daysBeforeNow(29));
 
-      const dashboard = getInstructorDashboard({
-        instructorId: base.instructor.id,
-        courseId: null,
-        range: "30d",
-        now: NOW,
-      });
+      const dashboard = getInstructorDashboard(
+        base.instructor.id,
+        null,
+        "30d",
+        NOW
+      );
 
       expect(dashboard.metrics.grossRevenue.current).toBe(7499);
       expect(dashboard.metrics.purchases.current).toBe(2);
@@ -104,12 +104,12 @@ describe("getInstructorDashboard", () => {
       addPurchase(s(3), base.course.id, 400, daysBeforeNow(0, -1)); // in
       addPurchase(s(4), base.course.id, 800, daysBeforeNow(30, -1)); // previous
 
-      const dashboard = getInstructorDashboard({
-        instructorId: base.instructor.id,
-        courseId: null,
-        range: "30d",
-        now: NOW,
-      });
+      const dashboard = getInstructorDashboard(
+        base.instructor.id,
+        null,
+        "30d",
+        NOW
+      );
 
       expect(dashboard.metrics.grossRevenue.current).toBe(500);
       expect(dashboard.metrics.purchases.current).toBe(2);
@@ -122,12 +122,12 @@ describe("getInstructorDashboard", () => {
       addPurchase(s(3), base.course.id, 3000, daysBeforeNow(7, -1)); // previous end
       addPurchase(s(4), base.course.id, 9000, daysBeforeNow(14, -1)); // before both
 
-      const dashboard = getInstructorDashboard({
-        instructorId: base.instructor.id,
-        courseId: null,
-        range: "7d",
-        now: NOW,
-      });
+      const dashboard = getInstructorDashboard(
+        base.instructor.id,
+        null,
+        "7d",
+        NOW
+      );
 
       expect(dashboard.range).toBe("7d");
       expect(dashboard.metrics.grossRevenue).toEqual({
@@ -157,12 +157,12 @@ describe("getInstructorDashboard", () => {
       }
       expect(purchase.amountPaid).toBe(15000);
 
-      const dashboard = getInstructorDashboard({
-        instructorId: base.instructor.id,
-        courseId: null,
-        range: "30d",
-        now: NOW,
-      });
+      const dashboard = getInstructorDashboard(
+        base.instructor.id,
+        null,
+        "30d",
+        NOW
+      );
 
       expect(dashboard.metrics.grossRevenue.current).toBe(15000);
       expect(dashboard.metrics.purchases.current).toBe(1);
@@ -174,19 +174,23 @@ describe("getInstructorDashboard", () => {
       addPurchase(base.user.id, rivalCourse.id, 9999, daysBeforeNow(1));
       addPurchase(base.user.id, base.course.id, 100, daysBeforeNow(1));
 
-      const dashboard = getInstructorDashboard({
-        instructorId: base.instructor.id,
-        courseId: null,
-        range: "30d",
-        now: NOW,
-      });
+      const dashboard = getInstructorDashboard(
+        base.instructor.id,
+        null,
+        "30d",
+        NOW
+      );
 
       expect(dashboard.metrics.grossRevenue.current).toBe(100);
       expect(dashboard.metrics.purchases.current).toBe(1);
     });
 
     it("includes draft and archived courses", () => {
-      const draft = addCourse("draft", base.instructor.id, schema.CourseStatus.Draft);
+      const draft = addCourse(
+        "draft",
+        base.instructor.id,
+        schema.CourseStatus.Draft
+      );
       const archived = addCourse(
         "archived",
         base.instructor.id,
@@ -195,12 +199,12 @@ describe("getInstructorDashboard", () => {
       addPurchase(base.user.id, draft.id, 300, daysBeforeNow(1));
       addPurchase(base.user.id, archived.id, 700, daysBeforeNow(1));
 
-      const dashboard = getInstructorDashboard({
-        instructorId: base.instructor.id,
-        courseId: null,
-        range: "30d",
-        now: NOW,
-      });
+      const dashboard = getInstructorDashboard(
+        base.instructor.id,
+        null,
+        "30d",
+        NOW
+      );
 
       expect(dashboard.metrics.grossRevenue.current).toBe(1000);
       expect(dashboard.courses.map((c) => c.title).sort()).toEqual([
@@ -218,12 +222,12 @@ describe("getInstructorDashboard", () => {
       addPurchase(base.user.id, second.id, 200, daysBeforeNow(1));
       addPurchase(base.user.id, second.id, 400, daysBeforeNow(40));
 
-      const dashboard = getInstructorDashboard({
-        instructorId: base.instructor.id,
-        courseId: second.id,
-        range: "30d",
-        now: NOW,
-      });
+      const dashboard = getInstructorDashboard(
+        base.instructor.id,
+        second.id,
+        "30d",
+        NOW
+      );
 
       expect(dashboard.selectedCourse).toEqual({
         id: second.id,
@@ -238,12 +242,12 @@ describe("getInstructorDashboard", () => {
     });
 
     it("has no selected course when showing all courses", () => {
-      const dashboard = getInstructorDashboard({
-        instructorId: base.instructor.id,
-        courseId: null,
-        range: "30d",
-        now: NOW,
-      });
+      const dashboard = getInstructorDashboard(
+        base.instructor.id,
+        null,
+        "30d",
+        NOW
+      );
 
       expect(dashboard.selectedCourse).toBeNull();
     });
@@ -253,23 +257,13 @@ describe("getInstructorDashboard", () => {
       const rivalCourse = addCourse("rival-course", rival.id);
 
       expect(() =>
-        getInstructorDashboard({
-          instructorId: base.instructor.id,
-          courseId: rivalCourse.id,
-          range: "30d",
-          now: NOW,
-        })
+        getInstructorDashboard(base.instructor.id, rivalCourse.id, "30d", NOW)
       ).toThrow(CourseNotFoundError);
     });
 
     it("throws CourseNotFoundError for a course that does not exist", () => {
       expect(() =>
-        getInstructorDashboard({
-          instructorId: base.instructor.id,
-          courseId: 999_999,
-          range: "30d",
-          now: NOW,
-        })
+        getInstructorDashboard(base.instructor.id, 999_999, "30d", NOW)
       ).toThrow(CourseNotFoundError);
     });
   });
@@ -278,26 +272,24 @@ describe("getInstructorDashboard", () => {
     it("flags an instructor with no courses, with zeroed metrics", () => {
       const newcomer = addInstructor("new@example.com");
 
-      const dashboard = getInstructorDashboard({
-        instructorId: newcomer.id,
-        courseId: null,
-        range: "30d",
-        now: NOW,
-      });
+      const dashboard = getInstructorDashboard(newcomer.id, null, "30d", NOW);
 
       expect(dashboard.hasCourses).toBe(false);
       expect(dashboard.courses).toEqual([]);
-      expect(dashboard.metrics.grossRevenue).toEqual({ current: 0, previous: 0 });
+      expect(dashboard.metrics.grossRevenue).toEqual({
+        current: 0,
+        previous: 0,
+      });
       expect(dashboard.metrics.purchases).toEqual({ current: 0, previous: 0 });
     });
 
     it("is not flagged when the instructor owns a course", () => {
-      const dashboard = getInstructorDashboard({
-        instructorId: base.instructor.id,
-        courseId: null,
-        range: "30d",
-        now: NOW,
-      });
+      const dashboard = getInstructorDashboard(
+        base.instructor.id,
+        null,
+        "30d",
+        NOW
+      );
 
       expect(dashboard.hasCourses).toBe(true);
     });
@@ -305,16 +297,21 @@ describe("getInstructorDashboard", () => {
 
   describe("range", () => {
     it("'all' covers everything before now and has no comparison", () => {
-      addPurchase(base.user.id, base.course.id, 1000, "2019-01-01T00:00:00.000Z");
+      addPurchase(
+        base.user.id,
+        base.course.id,
+        1000,
+        "2019-01-01T00:00:00.000Z"
+      );
       const other = addStudent("b@example.com");
       addPurchase(other.id, base.course.id, 500, daysBeforeNow(1));
 
-      const dashboard = getInstructorDashboard({
-        instructorId: base.instructor.id,
-        courseId: null,
-        range: "all",
-        now: NOW,
-      });
+      const dashboard = getInstructorDashboard(
+        base.instructor.id,
+        null,
+        "all",
+        NOW
+      );
 
       expect(dashboard.range).toBe("all");
       expect(dashboard.metrics.grossRevenue).toEqual({
@@ -334,12 +331,12 @@ describe("getInstructorDashboard", () => {
         const other = addStudent("b@example.com");
         addPurchase(other.id, base.course.id, 500, daysBeforeNow(31));
 
-        const dashboard = getInstructorDashboard({
-          instructorId: base.instructor.id,
-          courseId: null,
+        const dashboard = getInstructorDashboard(
+          base.instructor.id,
+          null,
           range,
-          now: NOW,
-        });
+          NOW
+        );
 
         expect(dashboard.range).toBe("30d");
         expect(dashboard.metrics.grossRevenue).toEqual({

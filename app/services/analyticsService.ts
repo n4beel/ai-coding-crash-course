@@ -6,6 +6,7 @@ import { courses, purchases } from "~/db/schema";
 // One entry point: the instructor dashboard view model. All dates are UTC;
 // a range is the half-open interval [now − length, now), and its previous
 // period is the interval of the same length immediately before it.
+// Uses positional parameters (project convention).
 
 const DAY_MS = 86_400_000;
 
@@ -16,11 +17,11 @@ const RANGE_DAYS = {
   "12m": 365,
 } as const;
 
-export const RANGE_KEYS = ["7d", "30d", "90d", "12m", "all"] as const;
+const RANGE_KEYS = ["7d", "30d", "90d", "12m", "all"] as const;
 export type RangeKey = (typeof RANGE_KEYS)[number];
-export const DEFAULT_RANGE: RangeKey = "30d";
+const DEFAULT_RANGE: RangeKey = "30d";
 
-export function parseRange(value: string | null): RangeKey {
+function parseRange(value: string | null): RangeKey {
   return RANGE_KEYS.find((key) => key === value) ?? DEFAULT_RANGE;
 }
 
@@ -29,15 +30,6 @@ export class CourseNotFoundError extends Error {
     super(`Course ${courseId} not found`);
     this.name = "CourseNotFoundError";
   }
-}
-
-export interface DashboardQuery {
-  instructorId: number;
-  /** A course id to filter to, or null for all of the instructor's courses. */
-  courseId: number | null;
-  /** The raw range key; anything unrecognised falls back to 30d. */
-  range: string | null;
-  now: Date;
 }
 
 /** previous is null when the range is "all". */
@@ -89,7 +81,7 @@ function purchaseTotals(scope: Scope, window: Window) {
   };
 }
 
-function windows(range: RangeKey, now: Date) {
+function periodWindows(range: RangeKey, now: Date) {
   const end = now.toISOString();
   if (range === "all") {
     return { current: { start: null, end }, previous: null };
@@ -103,9 +95,18 @@ function windows(range: RangeKey, now: Date) {
   };
 }
 
-export function getInstructorDashboard(query: DashboardQuery) {
-  const { instructorId, courseId, now } = query;
-  const range = parseRange(query.range);
+/**
+ * courseId: a course to filter to, or null for all the instructor's courses.
+ * rangeParam: the raw range key; anything unrecognised falls back to 30d.
+ * Throws CourseNotFoundError if courseId is not one of the instructor's.
+ */
+export function getInstructorDashboard(
+  instructorId: number,
+  courseId: number | null,
+  rangeParam: string | null,
+  now: Date
+) {
+  const range = parseRange(rangeParam);
 
   const instructorCourses = ownedCourses(instructorId);
   let selectedCourse: (typeof instructorCourses)[number] | null = null;
@@ -115,17 +116,17 @@ export function getInstructorDashboard(query: DashboardQuery) {
   }
 
   const scope: Scope = { instructorId, courseId };
-  const { current, previous } = windows(range, now);
-  const cur = purchaseTotals(scope, current);
-  const prev = previous ? purchaseTotals(scope, previous) : null;
+  const { current, previous } = periodWindows(range, now);
+  const currentTotals = purchaseTotals(scope, current);
+  const previousTotals = previous ? purchaseTotals(scope, previous) : null;
 
   const grossRevenue: Metric = {
-    current: cur.revenue,
-    previous: prev?.revenue ?? null,
+    current: currentTotals.revenue,
+    previous: previousTotals?.revenue ?? null,
   };
   const purchaseCount: Metric = {
-    current: cur.purchases,
-    previous: prev?.purchases ?? null,
+    current: currentTotals.purchases,
+    previous: previousTotals?.purchases ?? null,
   };
 
   return {
