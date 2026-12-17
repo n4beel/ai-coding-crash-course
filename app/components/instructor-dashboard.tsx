@@ -16,6 +16,7 @@ import {
   SelectValue,
 } from "~/components/ui/select";
 import { cn, formatPrice } from "~/lib/utils";
+import { TrendsSection } from "~/components/instructor-dashboard/trends-section";
 import { StudentsSection } from "~/components/instructor-dashboard/students-section";
 import { RatingsSection } from "~/components/instructor-dashboard/ratings-section";
 import { DiscussionSection } from "~/components/instructor-dashboard/discussion-section";
@@ -33,7 +34,7 @@ const RANGE_OPTIONS: { key: RangeKey; label: string }[] = [
 const ALL_COURSES = "all";
 
 /** formatPrice renders 0 as "Free"; revenue should read as an amount. */
-function formatAmount(cents: number) {
+export function formatAmount(cents: number) {
   return cents === 0 ? "$0.00" : formatPrice(cents);
 }
 
@@ -279,6 +280,7 @@ export function InstructorDashboard({
           />
         </div>
       )}
+      <TrendsSection trends={dashboard.trends} />
       {!isReloading && <StudentsSection students={dashboard.students} />}
       {!isReloading && <RatingsSection ratings={dashboard.ratings} />}
       {!isReloading && <DiscussionSection discussion={dashboard.discussion} />}

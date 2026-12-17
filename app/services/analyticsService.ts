@@ -1,6 +1,7 @@
 import { and, asc, count, eq, gte, lt, sum } from "drizzle-orm";
 import { db } from "~/db";
 import { courses, purchases } from "~/db/schema";
+import { getTrends } from "~/services/analytics/trends";
 import { studentMetrics } from "~/services/analytics/students";
 import { getRatings } from "~/services/analytics/ratings";
 import {
@@ -143,6 +144,7 @@ export function getInstructorDashboard(
     courses: instructorCourses,
     selectedCourse,
     metrics: { grossRevenue, purchases: purchaseCount },
+    trends: getTrends(scope, range, current),
     students: studentMetrics(scope, current, previous),
     ratings: getRatings(scope, current, previous),
     discussion: {
