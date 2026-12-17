@@ -1,6 +1,11 @@
 import { and, asc, count, eq, gte, lt, sum } from "drizzle-orm";
 import { db } from "~/db";
 import { courses, purchases } from "~/db/schema";
+import {
+  commentCount,
+  recentComments,
+  unansweredQuestionCount,
+} from "~/services/analytics/discussion";
 
 // ─── Analytics Service ───
 // One entry point: the instructor dashboard view model. All dates are UTC;
@@ -38,13 +43,13 @@ export interface Metric {
   previous: number | null;
 }
 
-interface Scope {
+export interface Scope {
   instructorId: number;
   courseId: number | null;
 }
 
 // start is null for "all": everything before end.
-interface Window {
+export interface Window {
   start: string | null;
   end: string;
 }
@@ -136,6 +141,14 @@ export function getInstructorDashboard(
     courses: instructorCourses,
     selectedCourse,
     metrics: { grossRevenue, purchases: purchaseCount },
+    discussion: {
+      comments: {
+        current: commentCount(scope, current),
+        previous: previous ? commentCount(scope, previous) : null,
+      } satisfies Metric,
+      unansweredQuestions: unansweredQuestionCount(scope),
+      recentComments: recentComments(scope),
+    },
   };
 }
 

@@ -8,8 +8,9 @@ import {
   sql,
   desc,
   asc,
+  type SQL,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { alias, type SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { db } from "~/db";
 import {
   comments,
@@ -269,17 +270,16 @@ export type QueuedQuestion = {
 };
 
 /**
- * Questions still waiting on an answer, newest first.
+ * The Questions queue's definition of "unanswered", shared so that every count
+ * of waiting questions agrees with the queue.
  *
- * A question qualifies when it is top-level, not deleted, not written by staff,
- * and has no reply from the course's instructor or an admin. Pass null for
- * instructorId to span every course (admins); pass an id to scope to the
- * courses that instructor owns.
+ * The query must select from `comments`, joined to its lesson's course as
+ * `courses`; authorRole is the role column of the comment's author, joined
+ * under an alias. A question qualifies when it is top-level, not deleted, not
+ * written by staff, and has no live reply from the course's instructor or an
+ * admin.
  */
-export function getUnansweredQuestions(
-  instructorId: number | null
-): QueuedQuestion[] {
-  const author = alias(users, "author");
+export function isUnansweredQuestion(authorRole: SQLiteColumn): SQL {
   const reply = alias(comments, "reply");
   const replyAuthor = alias(users, "reply_author");
 
@@ -299,14 +299,28 @@ export function getUnansweredQuestions(
       )
     );
 
-  const conditions = [
+  return and(
     isNull(comments.parentId),
     isNull(comments.deletedAt),
     // Staff asking their own question shouldn't queue up as work for themselves.
-    ne(author.role, UserRole.Admin),
+    ne(authorRole, UserRole.Admin),
     ne(comments.userId, courses.instructorId),
-    notExists(staffReply),
-  ];
+    notExists(staffReply)
+  )!;
+}
+
+/**
+ * Questions still waiting on an answer (see isUnansweredQuestion), newest
+ * first. Pass null for
+ * instructorId to span every course (admins); pass an id to scope to the
+ * courses that instructor owns.
+ */
+export function getUnansweredQuestions(
+  instructorId: number | null
+): QueuedQuestion[] {
+  const author = alias(users, "author");
+
+  const conditions = [isUnansweredQuestion(author.role)];
 
   if (instructorId !== null) {
     conditions.push(eq(courses.instructorId, instructorId));
