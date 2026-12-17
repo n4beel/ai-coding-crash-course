@@ -38,6 +38,37 @@ function slugify(title: string): string {
     .replace(/(^-|-$)/g, "");
 }
 
+// Deterministic PRNG (mulberry32), so every reseed produces the same shape of
+// data. Timestamps are still relative to the moment the seed runs.
+function createRng(seed: number) {
+  let state = seed | 0;
+  const next = () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  return {
+    next,
+    between: (min: number, max: number) => min + next() * (max - min),
+    int: (min: number, max: number) =>
+      min + Math.floor(next() * (max - min + 1)),
+    chance: (p: number) => next() < p,
+    pick: <T>(items: readonly T[]): T =>
+      items[Math.floor(next() * items.length)],
+    // weights[i] is the relative likelihood of returning i
+    weighted: (weights: readonly number[]) => {
+      const total = weights.reduce((a, b) => a + b, 0);
+      let r = next() * total;
+      for (let i = 0; i < weights.length; i++) {
+        r -= weights[i];
+        if (r < 0) return i;
+      }
+      return weights.length - 1;
+    },
+  };
+}
+
 // ─── Seed Data ───
 
 async function seed() {
@@ -82,7 +113,7 @@ async function seed() {
       email: "alex.rivera@ralph.dev",
       role: UserRole.Admin,
       avatarUrl: "https://api.dicebear.com/9.x/avataaars/svg?seed=alex",
-      createdAt: daysAgo(120),
+      createdAt: daysAgo(460),
     })
     .returning()
     .all();
@@ -95,7 +126,7 @@ async function seed() {
       role: UserRole.Instructor,
       avatarUrl: "https://api.dicebear.com/9.x/avataaars/svg?seed=sarah",
       bio: "Senior TypeScript engineer with 10 years of experience building large-scale web applications. Previously at Stripe and Vercel. Passionate about type safety and developer tooling.",
-      createdAt: daysAgo(100),
+      createdAt: daysAgo(450),
     })
     .returning()
     .all();
@@ -108,7 +139,7 @@ async function seed() {
       role: UserRole.Instructor,
       avatarUrl: "https://api.dicebear.com/9.x/avataaars/svg?seed=marcus",
       bio: "Full-stack developer and API architect specializing in Node.js and cloud infrastructure. Has built and scaled APIs serving millions of requests daily. Conference speaker and open-source contributor.",
-      createdAt: daysAgo(95),
+      createdAt: daysAgo(350),
     })
     .returning()
     .all();
@@ -233,7 +264,7 @@ By the end of this course, you'll understand why TypeScript has become the defau
       status: CourseStatus.Published,
       coverImageUrl: "/images/course-typescript.svg",
       price: 4999,
-      createdAt: daysAgo(90),
+      createdAt: daysAgo(400),
       updatedAt: daysAgo(10),
     })
     .returning()
@@ -614,7 +645,7 @@ Practice by converting an existing JavaScript project to TypeScript. Start with 
         courseId: course1.id,
         title: modData.title,
         position: mi + 1,
-        createdAt: daysAgo(90 - mi),
+        createdAt: daysAgo(400 - mi),
       })
       .returning()
       .all();
@@ -633,7 +664,7 @@ Practice by converting an existing JavaScript project to TypeScript. Start with 
             null,
           position: li + 1,
           durationMinutes: lessonData.duration,
-          createdAt: daysAgo(90 - mi),
+          createdAt: daysAgo(400 - mi),
         })
         .returning()
         .all();
@@ -694,7 +725,7 @@ Every lesson is focused and practical. No 45-minute lectures where 40 minutes ar
       status: CourseStatus.Published,
       coverImageUrl: "/images/course-nodejs.svg",
       price: 5999,
-      createdAt: daysAgo(75),
+      createdAt: daysAgo(340),
       updatedAt: daysAgo(5),
     })
     .returning()
@@ -1115,7 +1146,7 @@ You've completed the Building REST APIs course. You now have the skills to build
         courseId: course2.id,
         title: modData.title,
         position: mi + 1,
-        createdAt: daysAgo(75 - mi),
+        createdAt: daysAgo(340 - mi),
       })
       .returning()
       .all();
@@ -1134,7 +1165,7 @@ You've completed the Building REST APIs course. You now have the skills to build
             null,
           position: li + 1,
           durationMinutes: lessonData.duration,
-          createdAt: daysAgo(75 - mi),
+          createdAt: daysAgo(340 - mi),
         })
         .returning()
         .all();
@@ -1913,18 +1944,974 @@ You've completed the Building REST APIs course. You now have the skills to build
     `Created 1 team with Bossy McBossface as admin, 1 team purchase, and ${seededCoupons.length} coupons (2 redeemed, 3 available).`
   );
 
+  // ─── A Year of History (instructor dashboard) ───
+  // About 12 months of generated activity so every section of the instructor
+  // dashboard, its trend charts and its period comparisons have data:
+  // purchases (including PPP discounts and team purchases with redeemed
+  // coupons), paid / free-course / coupon enrollments, completions, lesson
+  // progress, video watch events, ratings and comment threads. Sarah owns most
+  // courses, including a draft and an archived one with past activity; Marcus
+  // has his own, smaller set so data separation can be checked by eye.
+  //
+  // Generated with a fixed-seed PRNG, so every reseed has the same shape.
+  // Everything is relative to now, so recent ranges always have activity.
+
+  const rng = createRng(0x5eed);
+  const NOW = Date.now();
+  const DAY = 86_400_000;
+  // Fractional days back from now, as an ISO string.
+  const at = (days: number) => new Date(NOW - days * DAY).toISOString();
+
+  sqlite.transaction(() => {
+    // ── Students ──
+
+    const firstNames = [
+      "Aiden",
+      "Amara",
+      "Ben",
+      "Chloe",
+      "Daniel",
+      "Elena",
+      "Farah",
+      "Gabriel",
+      "Hana",
+      "Isaac",
+      "Jade",
+      "Kai",
+      "Lena",
+      "Mateo",
+      "Nina",
+      "Omar",
+      "Paula",
+      "Quinn",
+      "Rosa",
+      "Samir",
+      "Tara",
+      "Umar",
+      "Vera",
+      "Wes",
+      "Ximena",
+      "Yusuf",
+      "Zoe",
+      "Arjun",
+      "Bea",
+      "Carlos",
+      "Dara",
+      "Ethan",
+      "Fatima",
+      "Hugo",
+    ];
+    const lastNames = [
+      "Adams",
+      "Bauer",
+      "Costa",
+      "Dubois",
+      "Eriksen",
+      "Fischer",
+      "Garcia",
+      "Haddad",
+      "Ito",
+      "Jensen",
+      "Kowalski",
+      "Lopez",
+      "Moreau",
+      "Nakamura",
+      "Okafor",
+      "Petrov",
+      "Quaresma",
+      "Rossi",
+      "Silva",
+      "Tanaka",
+      "Ueda",
+      "Varga",
+      "Wright",
+      "Yilmaz",
+      "Zhang",
+      "Khan",
+      "Novak",
+      "Reyes",
+    ];
+
+    const usedEmails = new Set(
+      db
+        .select({ email: schema.users.email })
+        .from(schema.users)
+        .all()
+        .map((u) => u.email)
+    );
+
+    type PoolStudent = { id: number; joinedDaysAgo: number };
+    const pool: PoolStudent[] = [];
+
+    function createStudent(name: string, joinedDaysAgo: number) {
+      const base = name.toLowerCase().replace(/[^a-z]+/g, ".");
+      let email = `${base}@student.dev`;
+      for (let n = 2; usedEmails.has(email); n++)
+        email = `${base}${n}@student.dev`;
+      usedEmails.add(email);
+      const [row] = db
+        .insert(schema.users)
+        .values({
+          name,
+          email,
+          role: UserRole.Student,
+          avatarUrl: `https://api.dicebear.com/9.x/avataaars/svg?seed=${encodeURIComponent(base)}`,
+          createdAt: at(joinedDaysAgo),
+        })
+        .returning()
+        .all();
+      return { id: row.id, joinedDaysAgo };
+    }
+
+    for (let i = 0; i < 150; i++) {
+      const name = `${rng.pick(firstNames)} ${rng.pick(lastNames)}`;
+      // A third are early adopters; the rest sign up steadily over the year.
+      const joined = rng.chance(0.35)
+        ? rng.between(400, 440)
+        : rng.between(1, 400);
+      pool.push(createStudent(name, joined));
+    }
+
+    // ── Courses ──
+
+    type LessonSpec = { title: string; video: boolean; duration: number };
+
+    function createCourse(opts: {
+      title: string;
+      description: string;
+      instructorId: number;
+      category: string;
+      status: CourseStatus;
+      price: number;
+      coverImageUrl: string | null;
+      createdDaysAgo: number;
+      updatedDaysAgo: number;
+      videoUrl: string;
+      modules: { title: string; lessons: string[] }[];
+    }) {
+      const [course] = db
+        .insert(schema.courses)
+        .values({
+          title: opts.title,
+          slug: slugify(opts.title),
+          description: opts.description,
+          salesCopy: `## ${opts.title}\n\n${opts.description}\n\n### What's inside\n\n${opts.modules
+            .map((m) => `- **${m.title}** — ${m.lessons.length} lessons`)
+            .join("\n")}`,
+          instructorId: opts.instructorId,
+          categoryId: catBySlug[opts.category].id,
+          status: opts.status,
+          coverImageUrl: opts.coverImageUrl,
+          price: opts.price,
+          createdAt: daysAgo(opts.createdDaysAgo),
+          updatedAt: daysAgo(opts.updatedDaysAgo),
+        })
+        .returning()
+        .all();
+
+      const lessonIds: number[] = [];
+      const hasVideo: boolean[] = [];
+      opts.modules.forEach((m, mi) => {
+        const [mod] = db
+          .insert(schema.modules)
+          .values({
+            courseId: course.id,
+            title: m.title,
+            position: mi + 1,
+            createdAt: daysAgo(opts.createdDaysAgo - mi),
+          })
+          .returning()
+          .all();
+        m.lessons.forEach((title, li) => {
+          const spec: LessonSpec = {
+            title,
+            video: li % 3 !== 2,
+            duration: 6 + ((mi * 7 + li * 5) % 14),
+          };
+          const [lesson] = db
+            .insert(schema.lessons)
+            .values({
+              moduleId: mod.id,
+              title: spec.title,
+              content: `## ${spec.title}\n\nThis lesson is part of **${m.title}** in *${opts.title}*. Work through the example, then try the exercise at the end before moving on.`,
+              videoUrl: spec.video ? opts.videoUrl : null,
+              position: li + 1,
+              durationMinutes: spec.duration,
+              createdAt: daysAgo(opts.createdDaysAgo - mi),
+            })
+            .returning()
+            .all();
+          lessonIds.push(lesson.id);
+          hasVideo.push(spec.video);
+        });
+      });
+      return { course, lessonIds, hasVideo };
+    }
+
+    const tsVideo = "https://www.youtube.com/watch?v=zQnBQ4tB3ZA";
+    const nodeVideo = "https://www.youtube.com/watch?v=lsMQRaeKNDk";
+
+    const advancedTs = createCourse({
+      title: "Advanced TypeScript Patterns",
+      description:
+        "Go beyond the basics: conditional and mapped types, template literal types, type-level programming, and the patterns library authors use to build APIs that are impossible to misuse.",
+      instructorId: instructor1.id,
+      category: "programming",
+      status: CourseStatus.Published,
+      price: 7999,
+      coverImageUrl: "/images/course-typescript.svg",
+      createdDaysAgo: 380,
+      updatedDaysAgo: 20,
+      videoUrl: tsVideo,
+      modules: [
+        {
+          title: "Type-Level Building Blocks",
+          lessons: [
+            "Conditional Types",
+            "Mapped Types",
+            "Template Literal Types",
+          ],
+        },
+        {
+          title: "Inference Tricks",
+          lessons: [
+            "The infer Keyword",
+            "Variadic Tuple Types",
+            "Const Type Parameters",
+          ],
+        },
+        {
+          title: "Designing Typed APIs",
+          lessons: [
+            "Branded Types",
+            "Builder Patterns",
+            "Type-Safe Event Emitters",
+          ],
+        },
+      ],
+    });
+
+    const quickStart = createCourse({
+      title: "TypeScript Quick Start",
+      description:
+        "A free, one-evening introduction to TypeScript. Install the compiler, add types to a small project, and learn just enough to decide whether the full course is for you.",
+      instructorId: instructor1.id,
+      category: "programming",
+      status: CourseStatus.Published,
+      price: 0,
+      coverImageUrl: "/images/course-typescript.svg",
+      createdDaysAgo: 300,
+      updatedDaysAgo: 60,
+      videoUrl: tsVideo,
+      modules: [
+        {
+          title: "First Steps",
+          lessons: [
+            "Installing TypeScript",
+            "Your First Types",
+            "Reading Compiler Errors",
+          ],
+        },
+        {
+          title: "Small Project",
+          lessons: ["Typing a Todo App", "Where to Go Next"],
+        },
+      ],
+    });
+
+    const reactTs = createCourse({
+      title: "React with TypeScript",
+      description:
+        "Type your React components, hooks, context and forms properly. Learn the patterns that keep a growing React codebase easy to change.",
+      instructorId: instructor1.id,
+      category: "programming",
+      status: CourseStatus.Published,
+      price: 6999,
+      coverImageUrl: "/images/course-typescript.svg",
+      createdDaysAgo: 210,
+      updatedDaysAgo: 8,
+      videoUrl: tsVideo,
+      modules: [
+        {
+          title: "Typed Components",
+          lessons: [
+            "Props and Children",
+            "Discriminated Union Props",
+            "Polymorphic Components",
+          ],
+        },
+        {
+          title: "Hooks and State",
+          lessons: [
+            "Typing useState and useReducer",
+            "Custom Hooks",
+            "Context Without any",
+          ],
+        },
+        {
+          title: "Forms and Data",
+          lessons: ["Typed Forms", "Fetching with Types"],
+        },
+      ],
+    });
+
+    // Was published for a while, then pulled back to draft for a rewrite.
+    const nodeTsDraft = createCourse({
+      title: "TypeScript for Node.js Backends",
+      description:
+        "Configure TypeScript for Node.js services: module resolution, ESM, path aliases, runtime validation, and typed database access. Currently being rewritten.",
+      instructorId: instructor1.id,
+      category: "programming",
+      status: CourseStatus.Draft,
+      price: 5999,
+      coverImageUrl: null,
+      createdDaysAgo: 330,
+      updatedDaysAgo: 150,
+      videoUrl: tsVideo,
+      modules: [
+        {
+          title: "Project Setup",
+          lessons: ["tsconfig for Node", "ESM vs CommonJS", "Path Aliases"],
+        },
+        {
+          title: "Runtime Safety",
+          lessons: ["Validating Input with Zod", "Typed Database Queries"],
+        },
+      ],
+    });
+
+    // Retired, replaced by the TypeScript courses. Its history must still count.
+    const jsLegacy = createCourse({
+      title: "JavaScript Essentials (2024 Edition)",
+      description:
+        "The original JavaScript fundamentals course: variables, functions, objects, async code and the DOM. Archived and replaced by the TypeScript track.",
+      instructorId: instructor1.id,
+      category: "programming",
+      status: CourseStatus.Archived,
+      price: 3999,
+      coverImageUrl: null,
+      createdDaysAgo: 450,
+      updatedDaysAgo: 100,
+      videoUrl: tsVideo,
+      modules: [
+        {
+          title: "Language Basics",
+          lessons: ["Values and Variables", "Functions", "Objects and Arrays"],
+        },
+        {
+          title: "Async JavaScript",
+          lessons: ["Callbacks", "Promises", "async and await"],
+        },
+      ],
+    });
+
+    const graphql = createCourse({
+      title: "GraphQL APIs in Practice",
+      description:
+        "Design and build a GraphQL API with Node.js: schemas, resolvers, DataLoader, authentication and performance in production.",
+      instructorId: instructor2.id,
+      category: "programming",
+      status: CourseStatus.Published,
+      price: 6499,
+      coverImageUrl: "/images/course-nodejs.svg",
+      createdDaysAgo: 160,
+      updatedDaysAgo: 12,
+      videoUrl: nodeVideo,
+      modules: [
+        {
+          title: "Schema First",
+          lessons: ["Types and Fields", "Queries and Mutations", "Resolvers"],
+        },
+        {
+          title: "In Production",
+          lessons: [
+            "The N+1 Problem and DataLoader",
+            "Auth in Resolvers",
+            "Caching and Persisted Queries",
+          ],
+        },
+      ],
+    });
+
+    console.log("Created 6 more courses (incl. 1 free, 1 draft, 1 archived).");
+
+    // ── Activity plans ──
+    // Enrollment dates fall between `fromDaysAgo` and `toDaysAgo`. `curve` < 1
+    // skews them toward recent dates (a growing course), > 1 toward older dates
+    // (a declining one). Progress, ratings and comments stop at `toDaysAgo`.
+
+    type Plan = {
+      course: { id: number; price: number };
+      instructorId: number;
+      lessonIds: number[];
+      hasVideo: boolean[];
+      fromDaysAgo: number;
+      toDaysAgo: number;
+      enrollments: number;
+      curve: number;
+      finishRate: number; // chance a student intends to finish
+      ratingWeights: [number, number, number, number, number]; // 1★..5★
+    };
+
+    const lessonsOf = (
+      modulesData: { lessons: { videoUrl?: string | null }[] }[]
+    ) => modulesData.flatMap((m) => m.lessons.map((l) => Boolean(l.videoUrl)));
+
+    const plans: Record<string, Plan> = {
+      course1: {
+        course: course1,
+        instructorId: instructor1.id,
+        lessonIds: course1LessonIds,
+        hasVideo: lessonsOf(c1Modules),
+        fromDaysAgo: 365,
+        toDaysAgo: 0,
+        enrollments: 70,
+        curve: 0.8,
+        finishRate: 0.35,
+        ratingWeights: [2, 3, 8, 25, 40],
+      },
+      course2: {
+        course: course2,
+        instructorId: instructor2.id,
+        lessonIds: course2LessonIds,
+        hasVideo: lessonsOf(c2Modules),
+        fromDaysAgo: 330,
+        toDaysAgo: 0,
+        enrollments: 50,
+        curve: 0.85,
+        finishRate: 0.3,
+        ratingWeights: [2, 4, 10, 22, 25],
+      },
+      advancedTs: {
+        ...advancedTs,
+        instructorId: instructor1.id,
+        fromDaysAgo: 370,
+        toDaysAgo: 0,
+        enrollments: 55,
+        curve: 0.9,
+        finishRate: 0.4,
+        ratingWeights: [1, 2, 6, 20, 30],
+      },
+      quickStart: {
+        ...quickStart,
+        instructorId: instructor1.id,
+        fromDaysAgo: 295,
+        toDaysAgo: 0,
+        enrollments: 85,
+        curve: 0.6,
+        finishRate: 0.5,
+        ratingWeights: [5, 8, 20, 25, 15],
+      },
+      reactTs: {
+        ...reactTs,
+        instructorId: instructor1.id,
+        fromDaysAgo: 205,
+        toDaysAgo: 0,
+        enrollments: 50,
+        curve: 0.5,
+        finishRate: 0.35,
+        ratingWeights: [1, 3, 8, 18, 20],
+      },
+      nodeTsDraft: {
+        ...nodeTsDraft,
+        instructorId: instructor1.id,
+        fromDaysAgo: 320,
+        toDaysAgo: 150,
+        enrollments: 22,
+        curve: 1,
+        finishRate: 0.3,
+        ratingWeights: [3, 5, 6, 4, 2],
+      },
+      jsLegacy: {
+        ...jsLegacy,
+        instructorId: instructor1.id,
+        fromDaysAgo: 420,
+        toDaysAgo: 100,
+        enrollments: 40,
+        curve: 1.6,
+        finishRate: 0.4,
+        ratingWeights: [10, 6, 6, 8, 10],
+      },
+      graphql: {
+        ...graphql,
+        instructorId: instructor2.id,
+        fromDaysAgo: 155,
+        toDaysAgo: 0,
+        enrollments: 30,
+        curve: 0.7,
+        finishRate: 0.3,
+        ratingWeights: [1, 2, 5, 10, 12],
+      },
+    };
+
+    // One enrollment per user per course, including the hand-written ones above.
+    const enrolled = new Set(
+      db
+        .select({
+          userId: schema.enrollments.userId,
+          courseId: schema.enrollments.courseId,
+        })
+        .from(schema.enrollments)
+        .all()
+        .map((e) => `${e.userId}:${e.courseId}`)
+    );
+
+    const countries = {
+      full: ["US", "US", "US", "GB", "DE", "CA", "AU", "NL", "FR", "SE"],
+      ppp: ["IN", "BR", "NG", "PK", "ID", "MX", "PH", "EG"],
+    };
+
+    const questions = [
+      "I'm stuck on the exercise at the end. My solution compiles but the output doesn't match yours. What am I missing?",
+      "Could you explain the difference between the two approaches shown around the middle of the video?",
+      "Is this pattern still recommended, or has the ecosystem moved on?",
+      "The example works in the lesson, but in my own project I get a type error on the same line. Any ideas?",
+      "Why do we need the extra generic parameter here? It seems to work without it.",
+      "How would you test this? The lesson doesn't cover it.",
+      "Is there a performance cost to doing it this way?",
+      "The link to the starter repo seems to be broken for me.",
+      "What's the best way to apply this to an existing codebase without rewriting everything?",
+      "Can you share the final code for this lesson? I'd like to compare with mine.",
+      "When would you choose this over the alternative from the previous lesson?",
+      "My editor shows a different error message than the one in the video. Has the compiler changed?",
+    ];
+    const answers = [
+      "Good question! The key difference is where the type is inferred. Try hovering over the variable in your editor and you'll see it.",
+      "You're very close. Check the return type of your function, it's being widened. Adding `as const` should fix it.",
+      "Still recommended. There are newer alternatives, but this one is the most widely understood.",
+      "I've just updated the lesson with the final code. Let me know if anything is still unclear.",
+      "Mostly style, but the version in the lesson scales better once you have more than two cases.",
+      "The compiler message changed in a recent release; the underlying error is the same. I'll add a note to the lesson.",
+      "Start with one module at a time and turn on the strict flags gradually. It's much less painful that way.",
+      "Thanks for flagging the link, it's fixed now.",
+    ];
+    const studentReplies = [
+      "I had the same problem. Following this thread.",
+      "I think it's because of the config file, but I'm not sure.",
+      "+1, would love an answer to this too.",
+      "I got around it by restarting the TS server, might be worth a try.",
+    ];
+    const followUps = [
+      "That fixed it, thanks!",
+      "Makes sense now, thank you.",
+      "Perfect, that's exactly what I needed.",
+    ];
+    const remarks = [
+      "Great lesson, this finally clicked for me.",
+      "Really enjoying the pace of this module.",
+      "Small typo in the code sample at 4:10, `lenght` should be `length`.",
+    ];
+
+    function addComment(values: typeof schema.comments.$inferInsert) {
+      const [row] = db.insert(schema.comments).values(values).returning().all();
+      return row;
+    }
+
+    function addWatch(
+      userId: number,
+      lessonId: number,
+      eventType: string,
+      positionSeconds: number,
+      days: number
+    ) {
+      db.insert(schema.videoWatchEvents)
+        .values({
+          userId,
+          lessonId,
+          eventType,
+          positionSeconds,
+          createdAt: at(days),
+        })
+        .run();
+    }
+
+    // Simulates one student's journey through a course: enrollment, lesson
+    // progress with video watches, maybe a completion, a rating and comments.
+    function enroll(plan: Plan, userId: number, enrolledDaysAgo: number) {
+      enrolled.add(`${userId}:${plan.course.id}`);
+      const stopAt = plan.toDaysAgo;
+      const lessonCount = plan.lessonIds.length;
+      const target = rng.chance(plan.finishRate)
+        ? lessonCount
+        : rng.int(0, lessonCount - 1);
+
+      let t = enrolledDaysAgo - rng.between(0.01, 1);
+      let done = 0;
+      let lastActive = enrolledDaysAgo;
+      for (let i = 0; i < target; i++) {
+        // Mostly steady progress, with the occasional long break.
+        const gap = rng.chance(0.1) ? rng.between(10, 40) : rng.between(0.2, 5);
+        const next = t - gap;
+        if (next <= stopAt) break;
+        t = next;
+        const lessonId = plan.lessonIds[i];
+        const lengthSeconds = 300 + ((i * 97) % 600);
+        if (plan.hasVideo[i]) {
+          addWatch(userId, lessonId, "play", 0, t + 0.01);
+          if (rng.chance(0.3))
+            addWatch(
+              userId,
+              lessonId,
+              "pause",
+              Math.round(lengthSeconds / 2),
+              t + 0.005
+            );
+          addWatch(userId, lessonId, "ended", lengthSeconds, t);
+        }
+        db.insert(schema.lessonProgress)
+          .values({
+            userId,
+            lessonId,
+            status: LessonProgressStatus.Completed,
+            completedAt: at(t),
+          })
+          .run();
+        done++;
+        lastActive = t;
+      }
+
+      // Stopped part-way: leave the next lesson in progress, sometimes with a
+      // watch that never finished (video activity without a completion).
+      if (done < lessonCount) {
+        const lessonId = plan.lessonIds[done];
+        db.insert(schema.lessonProgress)
+          .values({ userId, lessonId, status: LessonProgressStatus.InProgress })
+          .run();
+        const watchAt = lastActive - rng.between(0.2, 6);
+        if (plan.hasVideo[done] && watchAt > stopAt && rng.chance(0.6)) {
+          addWatch(userId, lessonId, "play", 0, watchAt + 0.01);
+          addWatch(userId, lessonId, "pause", rng.int(30, 280), watchAt);
+          lastActive = watchAt;
+        }
+      }
+
+      db.insert(schema.enrollments)
+        .values({
+          userId,
+          courseId: plan.course.id,
+          enrolledAt: at(enrolledDaysAgo),
+          completedAt: done === lessonCount ? at(t) : null,
+        })
+        .run();
+
+      // Rating: more likely from students who got further.
+      const engaged = done / lessonCount;
+      if (rng.chance(0.2 + engaged * 0.5)) {
+        const ratedAt = rng.between(
+          Math.max(stopAt, lastActive - 3),
+          lastActive
+        );
+        const stars = rng.weighted(plan.ratingWeights) + 1;
+        const updatedAt = rng.chance(0.1)
+          ? rng.between(stopAt, ratedAt)
+          : ratedAt;
+        if (ratedAt > 0) {
+          db.insert(schema.courseRatings)
+            .values({
+              userId,
+              courseId: plan.course.id,
+              rating: stars,
+              createdAt: at(ratedAt),
+              updatedAt: at(updatedAt),
+            })
+            .run();
+        }
+      }
+
+      // Comment thread on a lesson the student reached.
+      if (rng.chance(0.22)) {
+        const lessonId =
+          plan.lessonIds[rng.int(0, Math.min(done, lessonCount - 1))];
+        const postedAt = rng.between(
+          Math.max(stopAt + 0.05, lastActive),
+          enrolledDaysAgo
+        );
+        const isRemark = rng.chance(0.2);
+        const root = addComment({
+          lessonId,
+          userId,
+          body: isRemark ? rng.pick(remarks) : rng.pick(questions),
+          createdAt: at(postedAt),
+        });
+
+        const roll = rng.next();
+        if (roll < 0.06) {
+          // Author deleted it. No replies, so it's simply gone.
+          db.update(schema.comments)
+            .set({
+              deletedAt: at(Math.max(0, postedAt - rng.between(0.01, 2))),
+            })
+            .where(eq(schema.comments.id, root.id))
+            .run();
+          return;
+        }
+
+        // Older threads have nearly all been answered; recent ones often wait.
+        const answerChance = postedAt > 30 ? 0.92 : 0.45;
+        const replyAt = postedAt - rng.between(0.1, 4);
+        if (rng.chance(answerChance) && replyAt > 0) {
+          const byAdmin = rng.chance(0.08);
+          const reply = addComment({
+            lessonId,
+            userId: byAdmin ? admin.id : plan.instructorId,
+            parentId: root.id,
+            body: rng.pick(answers),
+            createdAt: at(replyAt),
+          });
+          // A staff reply that was later deleted no longer answers the question.
+          if (rng.chance(0.04)) {
+            db.update(schema.comments)
+              .set({ deletedAt: at(Math.max(0, replyAt - 0.5)) })
+              .where(eq(schema.comments.id, reply.id))
+              .run();
+          } else if (rng.chance(0.35) && replyAt - 0.2 > 0) {
+            addComment({
+              lessonId,
+              userId,
+              parentId: root.id,
+              body: rng.pick(followUps),
+              createdAt: at(replyAt - rng.between(0.05, 0.2)),
+            });
+          }
+        } else if (rng.chance(0.3)) {
+          // Only another student replied — still unanswered.
+          const other = rng.pick(pool);
+          const otherAt = postedAt - rng.between(0.05, 2);
+          if (other.id !== userId && otherAt > 0) {
+            addComment({
+              lessonId,
+              userId: other.id,
+              parentId: root.id,
+              body: rng.pick(studentReplies),
+              createdAt: at(otherAt),
+            });
+          }
+        }
+      }
+    }
+
+    function sampleDay(plan: Plan) {
+      const p = Math.pow(rng.next(), plan.curve);
+      return (
+        plan.fromDaysAgo -
+        p * (plan.fromDaysAgo - plan.toDaysAgo) +
+        rng.next() * 0.02
+      );
+    }
+
+    // Picks a student who had signed up before `days` and isn't enrolled yet.
+    function pickStudent(courseId: number, days: number) {
+      for (let attempt = 0; attempt < 30; attempt++) {
+        const s = rng.pick(pool);
+        if (
+          s.joinedDaysAgo > days + 0.5 &&
+          !enrolled.has(`${s.id}:${courseId}`)
+        )
+          return s;
+      }
+      return null;
+    }
+
+    for (const plan of Object.values(plans)) {
+      for (let i = 0; i < plan.enrollments; i++) {
+        const day = sampleDay(plan);
+        const student = pickStudent(plan.course.id, day);
+        if (!student) continue;
+        if (plan.course.price > 0) {
+          const ppp = rng.chance(0.25);
+          db.insert(schema.purchases)
+            .values({
+              userId: student.id,
+              courseId: plan.course.id,
+              amountPaid: ppp
+                ? Math.round(
+                    (plan.course.price * rng.between(0.4, 0.6)) / 100
+                  ) *
+                    100 -
+                  1
+                : plan.course.price,
+              country: rng.pick(ppp ? countries.ppp : countries.full),
+              createdAt: at(day),
+            })
+            .run();
+        }
+        enroll(plan, student.id, day);
+      }
+    }
+
+    // ── Team purchases with redeemed coupons ──
+
+    const usedCodes = new Set(
+      db
+        .select({ code: schema.coupons.code })
+        .from(schema.coupons)
+        .all()
+        .map((c) => c.code)
+    );
+    function couponCode(prefix: string) {
+      let code: string;
+      do {
+        code = `${prefix}-${Math.floor(rng.next() * 0xffffff)
+          .toString(16)
+          .toUpperCase()
+          .padStart(6, "0")}`;
+      } while (usedCodes.has(code));
+      usedCodes.add(code);
+      return code;
+    }
+
+    function teamPurchase(opts: {
+      buyerName: string;
+      plan: Plan;
+      seats: number;
+      redeemed: number;
+      purchasedDaysAgo: number;
+      prefix: string;
+    }) {
+      const buyer = createStudent(opts.buyerName, opts.purchasedDaysAgo + 15);
+      const [team] = db
+        .insert(schema.teams)
+        .values({ createdAt: at(opts.purchasedDaysAgo) })
+        .returning()
+        .all();
+      db.insert(schema.teamMembers)
+        .values({
+          teamId: team.id,
+          userId: buyer.id,
+          role: TeamMemberRole.Admin,
+          createdAt: at(opts.purchasedDaysAgo),
+        })
+        .run();
+      const [purchase] = db
+        .insert(schema.purchases)
+        .values({
+          userId: buyer.id,
+          courseId: opts.plan.course.id,
+          amountPaid: opts.plan.course.price * opts.seats,
+          country: "US",
+          createdAt: at(opts.purchasedDaysAgo),
+        })
+        .returning()
+        .all();
+
+      for (let i = 0; i < opts.seats; i++) {
+        const [coupon] = db
+          .insert(schema.coupons)
+          .values({
+            teamId: team.id,
+            courseId: opts.plan.course.id,
+            code: couponCode(opts.prefix),
+            purchaseId: purchase.id,
+            createdAt: at(opts.purchasedDaysAgo),
+          })
+          .returning()
+          .all();
+        if (i >= opts.redeemed) continue;
+        // Redeemed in the weeks after purchase; the redeemer enrolls without
+        // a purchase of their own.
+        const redeemedAt =
+          opts.purchasedDaysAgo -
+          rng.between(0.5, Math.min(40, opts.purchasedDaysAgo - 0.5));
+        const student = pickStudent(opts.plan.course.id, redeemedAt);
+        if (!student) continue;
+        db.update(schema.coupons)
+          .set({ redeemedByUserId: student.id, redeemedAt: at(redeemedAt) })
+          .where(eq(schema.coupons.id, coupon.id))
+          .run();
+        enroll(opts.plan, student.id, redeemedAt);
+      }
+    }
+
+    teamPurchase({
+      buyerName: "Priya Nair",
+      plan: plans.advancedTs,
+      seats: 10,
+      redeemed: 7,
+      purchasedDaysAgo: 240,
+      prefix: "TEAM-ADVTS",
+    });
+    teamPurchase({
+      buyerName: "Tom Becker",
+      plan: plans.reactTs,
+      seats: 4,
+      redeemed: 3,
+      purchasedDaysAgo: 45,
+      prefix: "TEAM-REACTTS",
+    });
+    teamPurchase({
+      buyerName: "Diego Alvarez",
+      plan: plans.graphql,
+      seats: 4,
+      redeemed: 2,
+      purchasedDaysAgo: 20,
+      prefix: "TEAM-GQL",
+    });
+
+    // ── Instructor announcements ── top-level staff posts never count as
+    // unanswered questions.
+    const announcements: [Plan, number][] = [
+      [plans.advancedTs, 200],
+      [plans.advancedTs, 35],
+      [plans.reactTs, 90],
+      [plans.quickStart, 150],
+      [plans.graphql, 60],
+      [plans.course2, 120],
+    ];
+    for (const [plan, days] of announcements) {
+      addComment({
+        lessonId: plan.lessonIds[0],
+        userId: plan.instructorId,
+        body: "Heads up: I've refreshed the starter repo and the lesson notes. Pull the latest changes before you continue.",
+        createdAt: at(days),
+      });
+    }
+  })();
+
+  console.log(`Generated a year of history for ${150 + 3} more students.`);
+
+  // ─── Summary ───
+
+  const count = (sql: string) => (sqlite.prepare(sql).get() as { n: number }).n;
+  // Same definition as getUnansweredQuestions in commentService.
+  const unanswered = count(`
+    SELECT count(*) AS n FROM comments c
+    JOIN users a ON a.id = c.user_id
+    JOIN lessons l ON l.id = c.lesson_id
+    JOIN modules m ON m.id = l.module_id
+    JOIN courses co ON co.id = m.course_id
+    WHERE c.parent_id IS NULL AND c.deleted_at IS NULL
+      AND a.role != 'admin' AND c.user_id != co.instructor_id
+      AND NOT EXISTS (
+        SELECT 1 FROM comments r JOIN users ra ON ra.id = r.user_id
+        WHERE r.parent_id = c.id AND r.deleted_at IS NULL
+          AND (ra.role = 'admin' OR r.user_id = co.instructor_id)
+      )`);
+
   console.log("\n✓ Seed complete!");
-  console.log("  Users: 9 (1 admin, 2 instructors, 6 students)");
-  console.log("  Categories: 5");
+  console.log(`  Users: ${count("SELECT count(*) AS n FROM users")}`);
+  console.log(`  Categories: ${count("SELECT count(*) AS n FROM categories")}`);
+  console.log(`  Courses: ${count("SELECT count(*) AS n FROM courses")}`);
+  console.log(`  Lessons: ${count("SELECT count(*) AS n FROM lessons")}`);
+  console.log(`  Quizzes: ${count("SELECT count(*) AS n FROM quizzes")}`);
   console.log(
-    `  Courses: 2 (${course1LessonIds.length} + ${course2LessonIds.length} lessons)`
+    `  Enrollments: ${count("SELECT count(*) AS n FROM enrollments")} (${count("SELECT count(*) AS n FROM enrollments WHERE completed_at IS NOT NULL")} completed)`
   );
-  console.log("  Quizzes: 3");
-  console.log("  Enrollments: 7");
-  console.log("  Course ratings: 6");
-  console.log("  Lesson comments: 15 (4 questions awaiting an answer)");
-  console.log("  Purchases: 6 (5 individual + 1 team)");
-  console.log("  Teams: 1 (with 5 coupons)");
+  console.log(`  Purchases: ${count("SELECT count(*) AS n FROM purchases")}`);
+  console.log(
+    `  Teams: ${count("SELECT count(*) AS n FROM teams")} (${count("SELECT count(*) AS n FROM coupons")} coupons, ${count("SELECT count(*) AS n FROM coupons WHERE redeemed_by_user_id IS NOT NULL")} redeemed)`
+  );
+  console.log(
+    `  Course ratings: ${count("SELECT count(*) AS n FROM course_ratings")}`
+  );
+  console.log(
+    `  Lesson comments: ${count("SELECT count(*) AS n FROM comments")} (${unanswered} questions awaiting an answer)`
+  );
+  console.log(
+    `  Lesson progress: ${count("SELECT count(*) AS n FROM lesson_progress")}`
+  );
+  console.log(
+    `  Video watch events: ${count("SELECT count(*) AS n FROM video_watch_events")}`
+  );
 }
 
 seed().catch(console.error);
