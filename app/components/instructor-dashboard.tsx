@@ -16,6 +16,7 @@ import {
   SelectValue,
 } from "~/components/ui/select";
 import { cn, formatPrice } from "~/lib/utils";
+import { TrendsSection } from "~/components/instructor-dashboard/trends-section";
 
 // Kept here rather than imported from the service so the client bundle does
 // not pull in the service module.
@@ -30,7 +31,7 @@ const RANGE_OPTIONS: { key: RangeKey; label: string }[] = [
 const ALL_COURSES = "all";
 
 /** formatPrice renders 0 as "Free"; revenue should read as an amount. */
-function formatAmount(cents: number) {
+export function formatAmount(cents: number) {
   return cents === 0 ? "$0.00" : formatPrice(cents);
 }
 
@@ -276,6 +277,7 @@ export function InstructorDashboard({
           />
         </div>
       )}
+      <TrendsSection trends={dashboard.trends} />
     </div>
   );
 }
