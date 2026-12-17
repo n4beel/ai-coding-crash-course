@@ -16,6 +16,7 @@ import {
   SelectValue,
 } from "~/components/ui/select";
 import { cn, formatPrice } from "~/lib/utils";
+import { StudentsSection } from "~/components/instructor-dashboard/students-section";
 
 // Kept here rather than imported from the service so the client bundle does
 // not pull in the service module.
@@ -34,7 +35,7 @@ function formatAmount(cents: number) {
   return cents === 0 ? "$0.00" : formatPrice(cents);
 }
 
-function formatCount(value: number) {
+export function formatCount(value: number) {
   return value.toLocaleString("en-US");
 }
 
@@ -152,7 +153,7 @@ function Change({
   );
 }
 
-function MetricCard({
+export function MetricCard({
   title,
   icon,
   metric,
@@ -276,6 +277,7 @@ export function InstructorDashboard({
           />
         </div>
       )}
+      {!isReloading && <StudentsSection students={dashboard.students} />}
     </div>
   );
 }
