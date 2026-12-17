@@ -1,4 +1,4 @@
-import { Link } from "react-router";
+import { Link, useRouteLoaderData } from "react-router";
 import type { Route } from "./+types/dashboard";
 import { getUserEnrolledCourses } from "~/services/enrollmentService";
 import { calculateProgress, getCompletedLessonCount, getTotalLessonCount, getNextIncompleteLesson } from "~/services/progressService";
@@ -9,6 +9,17 @@ import { Skeleton } from "~/components/ui/skeleton";
 import { AlertTriangle, BookOpen, CheckCircle2, GraduationCap, PlayCircle } from "lucide-react";
 import { CourseImage } from "~/components/course-image";
 import { data, isRouteErrorResponse } from "react-router";
+import { getUserById } from "~/services/userService";
+import {
+  CourseNotFoundError,
+  getInstructorDashboard,
+} from "~/services/analyticsService";
+import { UserRole } from "~/db/schema";
+import {
+  InstructorDashboard,
+  InstructorDashboardSkeleton,
+} from "~/components/instructor-dashboard";
+import type { loader as layoutLoader } from "./layout.app";
 
 export function meta() {
   return [
@@ -26,6 +37,39 @@ export async function loader({ request }: Route.LoaderArgs) {
     });
   }
 
+  if (getUserById(currentUserId)?.role === UserRole.Instructor) {
+    return instructorLoader(request, currentUserId);
+  }
+
+  return { view: "student" as const, ...studentLoader(currentUserId) };
+}
+
+function instructorLoader(request: Request, instructorId: number) {
+  const params = new URL(request.url).searchParams;
+  const courseParam = params.get("course");
+  const courseId = courseParam === null ? null : Number(courseParam);
+
+  if (courseId !== null && !Number.isInteger(courseId)) {
+    throw data("Course not found.", { status: 404 });
+  }
+
+  try {
+    const dashboard = getInstructorDashboard({
+      instructorId,
+      courseId,
+      range: params.get("range"),
+      now: new Date(),
+    });
+    return { view: "instructor" as const, dashboard };
+  } catch (error) {
+    if (error instanceof CourseNotFoundError) {
+      throw data("Course not found.", { status: 404 });
+    }
+    throw error;
+  }
+}
+
+function studentLoader(currentUserId: number) {
   const enrolledCourses = getUserEnrolledCourses(currentUserId);
 
   const coursesWithProgress = enrolledCourses.map((enrollment) => {
@@ -84,7 +128,14 @@ function DashboardCardSkeleton() {
   );
 }
 
+function useIsInstructor() {
+  const layout = useRouteLoaderData<typeof layoutLoader>("routes/layout.app");
+  return layout?.currentUser?.role === UserRole.Instructor;
+}
+
 export function HydrateFallback() {
+  if (useIsInstructor()) return <InstructorDashboardSkeleton />;
+
   return (
     <div className="mx-auto max-w-7xl p-6 lg:p-8">
       <div className="mb-8">
@@ -102,7 +153,16 @@ export function HydrateFallback() {
 }
 
 export default function Dashboard({ loaderData }: Route.ComponentProps) {
-  const { inProgressCourses, completedCourses } = loaderData;
+  if (loaderData.view === "instructor") {
+    return <InstructorDashboard dashboard={loaderData.dashboard} />;
+  }
+  return <StudentDashboard {...loaderData} />;
+}
+
+function StudentDashboard({
+  inProgressCourses,
+  completedCourses,
+}: ReturnType<typeof studentLoader>) {
   const totalCourses = inProgressCourses.length + completedCourses.length;
 
   return (
@@ -264,6 +324,9 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 }
 
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
+  const isInstructor = useIsInstructor();
+  if (isInstructor) return <InstructorErrorBoundary error={error} />;
+
   let title = "Something went wrong";
   let message = "An unexpected error occurred while loading your dashboard.";
 
@@ -289,6 +352,39 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
           </Link>
           <Link to="/">
             <Button>Go Home</Button>
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function InstructorErrorBoundary({ error }: { error: unknown }) {
+  let title = "Something went wrong";
+  let message = "An unexpected error occurred while loading your analytics.";
+
+  if (isRouteErrorResponse(error)) {
+    if (error.status === 404) {
+      title = "Course not found";
+      message = "That course doesn't exist or isn't one of yours.";
+    } else {
+      title = `Error ${error.status}`;
+      message = typeof error.data === "string" ? error.data : error.statusText;
+    }
+  }
+
+  return (
+    <div className="flex min-h-[50vh] items-center justify-center p-6">
+      <div className="text-center">
+        <AlertTriangle className="mx-auto mb-4 size-12 text-muted-foreground" />
+        <h1 className="mb-2 text-2xl font-bold">{title}</h1>
+        <p className="mb-6 text-muted-foreground">{message}</p>
+        <div className="flex items-center justify-center gap-3">
+          <Link to="/instructor">
+            <Button variant="outline">My Courses</Button>
+          </Link>
+          <Link to="/dashboard">
+            <Button>All courses</Button>
           </Link>
         </div>
       </div>
