@@ -17,6 +17,7 @@ import {
 } from "~/components/ui/select";
 import { cn, formatPrice } from "~/lib/utils";
 import { RatingsSection } from "~/components/instructor-dashboard/ratings-section";
+import { DiscussionSection } from "~/components/instructor-dashboard/discussion-section";
 
 // Kept here rather than imported from the service so the client bundle does
 // not pull in the service module.
@@ -278,6 +279,7 @@ export function InstructorDashboard({
         </div>
       )}
       {!isReloading && <RatingsSection ratings={dashboard.ratings} />}
+      {!isReloading && <DiscussionSection discussion={dashboard.discussion} />}
     </div>
   );
 }
