@@ -232,6 +232,7 @@ describe("getInstructorDashboard", () => {
       expect(dashboard.selectedCourse).toEqual({
         id: second.id,
         title: "second",
+        slug: "second",
         status: schema.CourseStatus.Published,
       });
       expect(dashboard.metrics.grossRevenue).toEqual({

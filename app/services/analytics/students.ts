@@ -90,7 +90,7 @@ function activeStudents(scope: Scope, window: Window) {
 // Paid vs free/coupon partitions the distinct students: a student is paid if
 // they bought any in-scope course they are enrolled in, otherwise free/coupon
 // (a free course, or a seat redeemed from someone else's team purchase).
-function allTimeTotals(scope: Scope) {
+export function allTimeTotals(scope: Scope) {
   const paidEnrollment = db
     .select({ id: purchases.id })
     .from(purchases)

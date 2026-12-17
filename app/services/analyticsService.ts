@@ -1,14 +1,13 @@
-import { and, asc, count, eq, sum } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { db } from "~/db";
-import { courses, purchases } from "~/db/schema";
+import { courses } from "~/db/schema";
 import {
   flowMetric,
-  inScope,
-  inWindow,
   type Metric,
   type Scope,
-  type Window,
 } from "~/services/analytics/filters";
+import { purchaseTotals } from "~/services/analytics/purchases";
+import { courseDetails, courseTable } from "~/services/analytics/courses";
 import { getTrends } from "~/services/analytics/trends";
 import { studentMetrics } from "~/services/analytics/students";
 import { getRatings } from "~/services/analytics/ratings";
@@ -52,25 +51,16 @@ export type { Metric } from "~/services/analytics/filters";
 
 function ownedCourses(instructorId: number) {
   return db
-    .select({ id: courses.id, title: courses.title, status: courses.status })
+    .select({
+      id: courses.id,
+      title: courses.title,
+      slug: courses.slug,
+      status: courses.status,
+    })
     .from(courses)
     .where(eq(courses.instructorId, instructorId))
     .orderBy(asc(courses.title))
     .all();
-}
-
-function purchaseTotals(scope: Scope, window: Window) {
-  const row = db
-    .select({ revenue: sum(purchases.amountPaid), purchases: count() })
-    .from(purchases)
-    .innerJoin(courses, eq(purchases.courseId, courses.id))
-    .where(and(inScope(scope), inWindow(purchases.createdAt, window)))
-    .get();
-
-  return {
-    revenue: Number(row?.revenue ?? 0),
-    purchases: row?.purchases ?? 0,
-  };
 }
 
 function periodWindows(range: RangeKey, now: Date) {
@@ -136,6 +126,14 @@ export function getInstructorDashboard(
       unansweredQuestions: unansweredQuestionCount(scope),
       recentComments: recentComments(scope),
     },
+    /** One row per owned course; null when a single course is selected. */
+    courseTable: selectedCourse
+      ? null
+      : courseTable(instructorId, instructorCourses, current),
+    /** The selected course's details; null when all courses are selected. */
+    courseDetails: selectedCourse
+      ? courseDetails(instructorId, selectedCourse, current)
+      : null,
   };
 }
 

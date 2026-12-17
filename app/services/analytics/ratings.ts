@@ -14,7 +14,7 @@ import {
 // Internal to analyticsService; tested only through getInstructorDashboard.
 
 /** All-time average (rounded to 1dp, null with no ratings) and count. */
-function allTimeSummary(scope: Scope) {
+export function allTimeSummary(scope: Scope) {
   const row = db
     .select({
       average: sql<number | null>`avg(${courseRatings.rating})`,

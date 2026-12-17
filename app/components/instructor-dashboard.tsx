@@ -24,6 +24,10 @@ import { TrendsSection } from "~/components/instructor-dashboard/trends-section"
 import { StudentsSection } from "~/components/instructor-dashboard/students-section";
 import { RatingsSection } from "~/components/instructor-dashboard/ratings-section";
 import { DiscussionSection } from "~/components/instructor-dashboard/discussion-section";
+import {
+  CourseDetailsSection,
+  CoursesTableSection,
+} from "~/components/instructor-dashboard/courses-section";
 
 // Kept here rather than imported from the service so the client bundle does
 // not pull in the service module.
@@ -239,6 +243,12 @@ export function InstructorDashboard({
           <StudentsSection students={dashboard.students} />
           <RatingsSection ratings={dashboard.ratings} />
           <DiscussionSection discussion={dashboard.discussion} />
+          {dashboard.courseTable && (
+            <CoursesTableSection rows={dashboard.courseTable} />
+          )}
+          {dashboard.courseDetails && (
+            <CourseDetailsSection details={dashboard.courseDetails} />
+          )}
         </>
       )}
     </div>
