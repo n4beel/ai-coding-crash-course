@@ -16,6 +16,7 @@ import {
   SelectValue,
 } from "~/components/ui/select";
 import { cn, formatPrice } from "~/lib/utils";
+import { StudentsSection } from "~/components/instructor-dashboard/students-section";
 import { RatingsSection } from "~/components/instructor-dashboard/ratings-section";
 import { DiscussionSection } from "~/components/instructor-dashboard/discussion-section";
 
@@ -278,6 +279,7 @@ export function InstructorDashboard({
           />
         </div>
       )}
+      {!isReloading && <StudentsSection students={dashboard.students} />}
       {!isReloading && <RatingsSection ratings={dashboard.ratings} />}
       {!isReloading && <DiscussionSection discussion={dashboard.discussion} />}
     </div>
