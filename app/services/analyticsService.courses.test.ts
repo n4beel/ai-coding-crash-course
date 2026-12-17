@@ -123,6 +123,19 @@ describe("getInstructorDashboard — courses", () => {
       ]);
     });
 
+    it("keeps an archived course's revenue", () => {
+      const archived = addCourse(
+        "Old Course",
+        base.instructor.id,
+        schema.CourseStatus.Archived
+      );
+      purchase(base.user.id, archived.id, 4200, daysBeforeNow(10));
+
+      expect(
+        dashboard().courseTable!.find((r) => r.id === archived.id)?.revenue
+      ).toBe(4200);
+    });
+
     it("excludes other instructors' courses", () => {
       const other = addUser("other@example.com", schema.UserRole.Instructor);
       addCourse("Theirs", other.id);
