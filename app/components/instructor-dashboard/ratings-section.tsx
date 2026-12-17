@@ -2,7 +2,7 @@ import { Star } from "lucide-react";
 import type { InstructorDashboard } from "~/services/analyticsService";
 import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
 import { StarRating } from "~/components/star-rating";
-import { MetricCard, formatCount } from "~/components/instructor-dashboard";
+import { MetricCard, formatCount } from "~/components/instructor-dashboard/metric-card";
 
 type Ratings = InstructorDashboard["ratings"];
 

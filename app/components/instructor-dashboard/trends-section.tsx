@@ -1,6 +1,9 @@
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import type { InstructorDashboard } from "~/services/analyticsService";
-import { formatAmount } from "~/components/instructor-dashboard";
+import {
+  formatAmount,
+  formatCount,
+} from "~/components/instructor-dashboard/metric-card";
 import {
   Card,
   CardContent,
@@ -50,9 +53,6 @@ function formatTooltipBucket(bucket: string, granularity: Granularity) {
   return granularity === "week" ? `Week of ${date}` : date;
 }
 
-function formatCount(value: number) {
-  return value.toLocaleString("en-US");
-}
 
 function TrendChart({
   title,

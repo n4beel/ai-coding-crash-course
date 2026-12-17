@@ -1,21 +1,14 @@
-import { and, count, desc, eq, gte, isNull, lt } from "drizzle-orm";
+import { and, count, desc, eq, isNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { marked, type Token } from "marked";
 import { db } from "~/db";
 import { comments, courses, lessons, modules, users } from "~/db/schema";
-import type { Scope, Window } from "~/services/analyticsService";
+import { inScope, inWindow, type Scope, type Window } from "./filters";
 import { isUnansweredQuestion } from "~/services/commentService";
 
 // ─── Discussion analytics ───
 // Lesson comments for the instructor dashboard. Internal to analyticsService:
 // tested only through getInstructorDashboard.
-
-function inScope(scope: Scope) {
-  return and(
-    eq(courses.instructorId, scope.instructorId),
-    scope.courseId === null ? undefined : eq(courses.id, scope.courseId)
-  );
-}
 
 /** Non-deleted comments (questions and replies) created in the window. */
 export function commentCount(scope: Scope, window: Window) {
@@ -29,10 +22,7 @@ export function commentCount(scope: Scope, window: Window) {
       and(
         inScope(scope),
         isNull(comments.deletedAt),
-        window.start === null
-          ? undefined
-          : gte(comments.createdAt, window.start),
-        lt(comments.createdAt, window.end)
+        inWindow(comments.createdAt, window)
       )
     )
     .get();

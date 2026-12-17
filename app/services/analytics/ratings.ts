@@ -1,18 +1,17 @@
-import { and, eq, gte, lt, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db } from "~/db";
 import { courseRatings, courses } from "~/db/schema";
 import { MAX_RATING, MIN_RATING } from "~/lib/ratings";
-import type { Metric, Scope, Window } from "~/services/analyticsService";
+import {
+  flowMetric,
+  inScope,
+  inWindow,
+  type Scope,
+  type Window,
+} from "./filters";
 
 // ─── Ratings section of the instructor dashboard ───
 // Internal to analyticsService; tested only through getInstructorDashboard.
-
-function inScope(scope: Scope) {
-  return and(
-    eq(courses.instructorId, scope.instructorId),
-    scope.courseId === null ? undefined : eq(courses.id, scope.courseId)
-  );
-}
 
 /** All-time average (rounded to 1dp, null with no ratings) and count. */
 function allTimeSummary(scope: Scope) {
@@ -57,15 +56,7 @@ function createdIn(scope: Scope, window: Window) {
     .select({ count: sql<number>`count(*)` })
     .from(courseRatings)
     .innerJoin(courses, eq(courseRatings.courseId, courses.id))
-    .where(
-      and(
-        inScope(scope),
-        window.start === null
-          ? undefined
-          : gte(courseRatings.createdAt, window.start),
-        lt(courseRatings.createdAt, window.end)
-      )
-    )
+    .where(and(inScope(scope), inWindow(courseRatings.createdAt, window)))
     .get();
   return row?.count ?? 0;
 }
@@ -79,12 +70,8 @@ export function getRatings(
   current: Window,
   previous: Window | null
 ) {
-  const newRatings: Metric = {
-    current: createdIn(scope, current),
-    previous: previous ? createdIn(scope, previous) : null,
-  };
   return {
-    newRatings,
+    newRatings: flowMetric(createdIn, scope, current, previous),
     ...allTimeSummary(scope),
     distribution: distribution(scope),
   };

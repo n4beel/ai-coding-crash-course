@@ -1,7 +1,7 @@
 import { Activity, CheckCircle2, Percent, UserPlus, Users } from "lucide-react";
 import type { InstructorDashboard as DashboardModel } from "~/services/analyticsService";
 import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
-import { MetricCard, formatCount } from "~/components/instructor-dashboard";
+import { MetricCard, formatCount } from "~/components/instructor-dashboard/metric-card";
 
 type Students = DashboardModel["students"];
 

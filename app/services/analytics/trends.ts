@@ -1,8 +1,9 @@
-import { and, count, eq, gte, lt, min, sql, sum, type SQL } from "drizzle-orm";
+import { and, count, eq, min, sql, sum, type SQL } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { db } from "~/db";
 import { courses, enrollments, purchases } from "~/db/schema";
-import type { RangeKey, Scope, Window } from "~/services/analyticsService";
+import type { RangeKey } from "~/services/analyticsService";
+import { inScope, inWindow, type Scope, type Window } from "./filters";
 
 // ─── Trend series (internal to the analytics service) ───
 // Enrollments (by enrolledAt) and revenue (sum of amountPaid, by createdAt),
@@ -79,13 +80,8 @@ function bucketsBetween(
   }
 }
 
-function inScope(scope: Scope, column: SQLiteColumn, window: Window) {
-  return and(
-    eq(courses.instructorId, scope.instructorId),
-    scope.courseId === null ? undefined : eq(courses.id, scope.courseId),
-    window.start === null ? undefined : gte(column, window.start),
-    lt(column, window.end)
-  );
+function inScopeAndWindow(scope: Scope, column: SQLiteColumn, window: Window) {
+  return and(inScope(scope), inWindow(column, window));
 }
 
 function enrollmentsByBucket(
@@ -98,7 +94,7 @@ function enrollmentsByBucket(
     .select({ bucket, value: count() })
     .from(enrollments)
     .innerJoin(courses, eq(enrollments.courseId, courses.id))
-    .where(inScope(scope, enrollments.enrolledAt, window))
+    .where(inScopeAndWindow(scope, enrollments.enrolledAt, window))
     .groupBy(bucket)
     .all();
 }
@@ -113,7 +109,7 @@ function revenueByBucket(
     .select({ bucket, value: sum(purchases.amountPaid) })
     .from(purchases)
     .innerJoin(courses, eq(purchases.courseId, courses.id))
-    .where(inScope(scope, purchases.createdAt, window))
+    .where(inScopeAndWindow(scope, purchases.createdAt, window))
     .groupBy(bucket)
     .all();
 }
@@ -127,13 +123,13 @@ function earliestActivity(scope: Scope, window: Window): string | null {
     .select({ at: min(enrollments.enrolledAt) })
     .from(enrollments)
     .innerJoin(courses, eq(enrollments.courseId, courses.id))
-    .where(inScope(scope, enrollments.enrolledAt, window))
+    .where(inScopeAndWindow(scope, enrollments.enrolledAt, window))
     .get()?.at;
   const purchase = db
     .select({ at: min(purchases.createdAt) })
     .from(purchases)
     .innerJoin(courses, eq(purchases.courseId, courses.id))
-    .where(inScope(scope, purchases.createdAt, window))
+    .where(inScopeAndWindow(scope, purchases.createdAt, window))
     .get()?.at;
   const dates = [enrollment, purchase].filter((at) => at != null);
   return dates.length === 0 ? null : dates.sort()[0];

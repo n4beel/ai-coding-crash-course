@@ -2,10 +2,9 @@ import { Link, useNavigation, useSearchParams } from "react-router";
 import { BarChart3, DollarSign, Plus, ShoppingCart } from "lucide-react";
 import type {
   InstructorDashboard as DashboardModel,
-  Metric,
   RangeKey,
 } from "~/services/analyticsService";
-import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
+import { Card, CardContent, CardHeader } from "~/components/ui/card";
 import { Button } from "~/components/ui/button";
 import { Skeleton } from "~/components/ui/skeleton";
 import {
@@ -15,7 +14,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "~/components/ui/select";
-import { cn, formatPrice } from "~/lib/utils";
+import { cn } from "~/lib/utils";
+import {
+  MetricCard,
+  formatAmount,
+  formatCount,
+} from "~/components/instructor-dashboard/metric-card";
 import { TrendsSection } from "~/components/instructor-dashboard/trends-section";
 import { StudentsSection } from "~/components/instructor-dashboard/students-section";
 import { RatingsSection } from "~/components/instructor-dashboard/ratings-section";
@@ -32,15 +36,6 @@ const RANGE_OPTIONS: { key: RangeKey; label: string }[] = [
 ];
 
 const ALL_COURSES = "all";
-
-/** formatPrice renders 0 as "Free"; revenue should read as an amount. */
-export function formatAmount(cents: number) {
-  return cents === 0 ? "$0.00" : formatPrice(cents);
-}
-
-export function formatCount(value: number) {
-  return value.toLocaleString("en-US");
-}
 
 function Header() {
   return (
@@ -124,65 +119,6 @@ function Filters({ dashboard }: { dashboard: DashboardModel }) {
   );
 }
 
-function Change({
-  metric,
-  format,
-}: {
-  metric: Metric;
-  format: (value: number) => string;
-}) {
-  if (metric.previous === null) return null;
-
-  const delta = metric.current - metric.previous;
-  let percent = "";
-  if (metric.previous > 0) {
-    percent = ` (${delta >= 0 ? "+" : ""}${Math.round((delta / metric.previous) * 100)}%)`;
-  }
-
-  return (
-    <p className="mt-1 text-xs text-muted-foreground">
-      <span
-        className={cn(
-          delta > 0 && "text-green-600",
-          delta < 0 && "text-red-600"
-        )}
-      >
-        {delta >= 0 ? "+" : "−"}
-        {format(Math.abs(delta))}
-        {percent}
-      </span>{" "}
-      vs {format(metric.previous)} previous period
-    </p>
-  );
-}
-
-export function MetricCard({
-  title,
-  icon,
-  metric,
-  format,
-}: {
-  title: string;
-  icon: React.ReactNode;
-  metric: Metric;
-  format: (value: number) => string;
-}) {
-  return (
-    <Card className="gap-2">
-      <CardHeader className="flex flex-row items-center justify-between">
-        <CardTitle className="text-sm font-medium text-muted-foreground">
-          {title}
-        </CardTitle>
-        {icon}
-      </CardHeader>
-      <CardContent>
-        <div className="text-2xl font-bold">{format(metric.current)}</div>
-        <Change metric={metric} format={format} />
-      </CardContent>
-    </Card>
-  );
-}
-
 function MetricsSkeleton() {
   return (
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -201,6 +137,24 @@ function MetricsSkeleton() {
   );
 }
 
+/** Stands in for every section while a filter change reloads the data. */
+function DashboardBodySkeleton() {
+  return (
+    <div className="space-y-8">
+      <MetricsSkeleton />
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Skeleton className="h-72 rounded-xl" />
+        <Skeleton className="h-72 rounded-xl" />
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <Skeleton key={i} className="h-28 rounded-xl" />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function InstructorDashboardSkeleton() {
   return (
     <div className="mx-auto max-w-7xl p-6 lg:p-8">
@@ -213,7 +167,7 @@ export function InstructorDashboardSkeleton() {
         <Skeleton className="h-9 w-64" />
         <Skeleton className="h-9 w-96" />
       </div>
-      <MetricsSkeleton />
+      <DashboardBodySkeleton />
     </div>
   );
 }
@@ -242,7 +196,8 @@ export function InstructorDashboard({
   dashboard: DashboardModel;
 }) {
   const navigation = useNavigation();
-  // A filter change re-runs this route's loader; show the skeleton meanwhile.
+  // A filter change re-runs this route's loader; every section shows the
+  // skeleton meanwhile, so the page doesn't mix stale and fresh numbers.
   const isReloading =
     navigation.state === "loading" &&
     navigation.location.pathname === "/dashboard";
@@ -263,27 +218,29 @@ export function InstructorDashboard({
       <Header />
       <Filters dashboard={dashboard} />
       {isReloading ? (
-        <MetricsSkeleton />
+        <DashboardBodySkeleton />
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <MetricCard
-            title="Gross revenue"
-            icon={<DollarSign className="size-4 text-muted-foreground" />}
-            metric={grossRevenue}
-            format={formatAmount}
-          />
-          <MetricCard
-            title="Purchases"
-            icon={<ShoppingCart className="size-4 text-muted-foreground" />}
-            metric={purchases}
-            format={formatCount}
-          />
-        </div>
+        <>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <MetricCard
+              title="Gross revenue"
+              icon={<DollarSign className="size-4 text-muted-foreground" />}
+              metric={grossRevenue}
+              format={formatAmount}
+            />
+            <MetricCard
+              title="Purchases"
+              icon={<ShoppingCart className="size-4 text-muted-foreground" />}
+              metric={purchases}
+              format={formatCount}
+            />
+          </div>
+          <TrendsSection trends={dashboard.trends} />
+          <StudentsSection students={dashboard.students} />
+          <RatingsSection ratings={dashboard.ratings} />
+          <DiscussionSection discussion={dashboard.discussion} />
+        </>
       )}
-      <TrendsSection trends={dashboard.trends} />
-      {!isReloading && <StudentsSection students={dashboard.students} />}
-      {!isReloading && <RatingsSection ratings={dashboard.ratings} />}
-      {!isReloading && <DiscussionSection discussion={dashboard.discussion} />}
     </div>
   );
 }

@@ -1,14 +1,4 @@
-import {
-  and,
-  count,
-  countDistinct,
-  eq,
-  exists,
-  gte,
-  lt,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, count, countDistinct, eq, exists, or, sql } from "drizzle-orm";
 import { db } from "~/db";
 import {
   courses,
@@ -20,18 +10,17 @@ import {
   purchases,
   videoWatchEvents,
 } from "~/db/schema";
-import type { Metric, Scope, Window } from "~/services/analyticsService";
+import {
+  flowMetric,
+  inScope,
+  inWindow,
+  type Scope,
+  type Window,
+} from "./filters";
 
 // ─── Student metrics for the instructor dashboard ───
 // Internal to the analytics service; tested only through
 // getInstructorDashboard.
-
-function inScope(scope: Scope) {
-  return and(
-    eq(courses.instructorId, scope.instructorId),
-    scope.courseId === null ? undefined : eq(courses.id, scope.courseId)
-  );
-}
 
 function countEnrollmentsIn(
   column: typeof enrollments.enrolledAt | typeof enrollments.completedAt,
@@ -42,13 +31,7 @@ function countEnrollmentsIn(
     .select({ value: count() })
     .from(enrollments)
     .innerJoin(courses, eq(enrollments.courseId, courses.id))
-    .where(
-      and(
-        inScope(scope),
-        window.start === null ? undefined : gte(column, window.start),
-        lt(column, window.end)
-      )
-    )
+    .where(and(inScope(scope), inWindow(column, window)))
     .get();
   return row?.value ?? 0;
 }
@@ -59,16 +42,6 @@ function newEnrollments(scope: Scope, window: Window) {
 
 function completions(scope: Scope, window: Window) {
   return countEnrollmentsIn(enrollments.completedAt, scope, window);
-}
-
-function inWindow(
-  column: typeof lessonProgress.completedAt | typeof videoWatchEvents.createdAt,
-  window: Window
-) {
-  return and(
-    window.start === null ? undefined : gte(column, window.start),
-    lt(column, window.end)
-  );
 }
 
 // A student is active in a course when they completed one of its lessons, or
@@ -150,18 +123,6 @@ function allTimeTotals(scope: Scope) {
     freeStudents: distinctStudents - paidStudents,
     /** Completed enrollments / all enrollments, 0–1; null with none. */
     completionRate: row?.completionRate ?? null,
-  };
-}
-
-function flowMetric(
-  query: (scope: Scope, window: Window) => number,
-  scope: Scope,
-  current: Window,
-  previous: Window | null
-): Metric {
-  return {
-    current: query(scope, current),
-    previous: previous ? query(scope, previous) : null,
   };
 }
 

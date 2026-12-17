@@ -1,6 +1,14 @@
-import { and, asc, count, eq, gte, lt, sum } from "drizzle-orm";
+import { and, asc, count, eq, sum } from "drizzle-orm";
 import { db } from "~/db";
 import { courses, purchases } from "~/db/schema";
+import {
+  flowMetric,
+  inScope,
+  inWindow,
+  type Metric,
+  type Scope,
+  type Window,
+} from "~/services/analytics/filters";
 import { getTrends } from "~/services/analytics/trends";
 import { studentMetrics } from "~/services/analytics/students";
 import { getRatings } from "~/services/analytics/ratings";
@@ -40,22 +48,7 @@ export class CourseNotFoundError extends Error {
   }
 }
 
-/** previous is null when the range is "all". */
-export interface Metric {
-  current: number;
-  previous: number | null;
-}
-
-export interface Scope {
-  instructorId: number;
-  courseId: number | null;
-}
-
-// start is null for "all": everything before end.
-export interface Window {
-  start: string | null;
-  end: string;
-}
+export type { Metric } from "~/services/analytics/filters";
 
 function ownedCourses(instructorId: number) {
   return db
@@ -71,16 +64,7 @@ function purchaseTotals(scope: Scope, window: Window) {
     .select({ revenue: sum(purchases.amountPaid), purchases: count() })
     .from(purchases)
     .innerJoin(courses, eq(purchases.courseId, courses.id))
-    .where(
-      and(
-        eq(courses.instructorId, scope.instructorId),
-        scope.courseId === null ? undefined : eq(courses.id, scope.courseId),
-        window.start === null
-          ? undefined
-          : gte(purchases.createdAt, window.start),
-        lt(purchases.createdAt, window.end)
-      )
-    )
+    .where(and(inScope(scope), inWindow(purchases.createdAt, window)))
     .get();
 
   return {
@@ -148,10 +132,7 @@ export function getInstructorDashboard(
     students: studentMetrics(scope, current, previous),
     ratings: getRatings(scope, current, previous),
     discussion: {
-      comments: {
-        current: commentCount(scope, current),
-        previous: previous ? commentCount(scope, previous) : null,
-      } satisfies Metric,
+      comments: flowMetric(commentCount, scope, current, previous),
       unansweredQuestions: unansweredQuestionCount(scope),
       recentComments: recentComments(scope),
     },

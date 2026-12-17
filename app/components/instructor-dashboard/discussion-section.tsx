@@ -4,7 +4,7 @@ import type { InstructorDashboard } from "~/services/analyticsService";
 import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
 import { UserAvatar } from "~/components/user-avatar";
 import { formatRelativeTime } from "~/lib/utils";
-import { MetricCard, formatCount } from "~/components/instructor-dashboard";
+import { MetricCard, formatCount } from "~/components/instructor-dashboard/metric-card";
 
 type Discussion = InstructorDashboard["discussion"];
 
